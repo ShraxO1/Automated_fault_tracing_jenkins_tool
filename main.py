@@ -1,205 +1,162 @@
-"""
-Automated Fault Tracing - Main FastAPI Application
-Minimal runnable prototype for rapid CI build failure analysis
-"""
-
 import os
-import time
-import subprocess
-from typing import Dict, List, Optional, Any
-from fastapi import FastAPI, HTTPException, Response
+from typing import Dict
+
+from fastapi import FastAPI, HTTPException
 from fastapi.responses import PlainTextResponse
-import uvicorn
-import yaml
+from models.pydantic_models import IngestRequest, TrainingSample
+from normalization.normalizer import normalize_log, NormalizedLog
+from classification.rules import classify_by_rules, load_taxonomy
+from summarization.summarizer import summarize
+from attribution.commit_attributor import CommitAttributor, Commit, AttributionInput
+from reporting.reporter import to_markdown
+try:
+    from classification.ml_model import HybridClassifier  # optional
+except Exception:  # pragma: no cover - ml is optional
+    HybridClassifier = None  # type: ignore
 
-from models.pydantic_models import (
-    BuildPayload, BuildRecord, FeatureStatus, TrainingData, 
-    NormalizedEvent, ClassificationResult, SummaryResult, AttributionResult
-)
-from normalization.normalizer import LogNormalizer
-from classification.rules import RuleClassifier
-from classification.ml_model import MLClassifier
-from summarization.summarizer import LogSummarizer
-from attribution.commit_attributor import CommitAttributor
-from reporting.reporter import ReportGenerator
+app = FastAPI(title="Automated Fault Tracing")
 
-# Initialize FastAPI app
-app = FastAPI(
-    title="Automated Fault Tracing",
-    description="Rapid feedback system for failing CI builds",
-    version="1.0.0"
-)
+# in-memory store for builds
+BUILDS: Dict[str, dict] = {}
+hybrid_model = None
+ML_ENABLED = bool(int(os.getenv("ENABLE_ML", "0")))
 
-# In-memory storage for build records
-build_store: Dict[str, BuildRecord] = {}
-
-# Initialize components
-normalizer = LogNormalizer()
-rule_classifier = RuleClassifier()
-ml_classifier = MLClassifier()
-summarizer = LogSummarizer()
-attributor = CommitAttributor()
-reporter = ReportGenerator()
-
-# Check if ML is enabled
-ML_ENABLED = os.getenv("ENABLE_ML", "0") == "1"
-
-@app.post("/ingest", response_model=Dict[str, Any])
-async def ingest_build(payload: BuildPayload):
-    """
-    Ingest and analyze a build log
-    """
-    build_id = payload.build_id
-
-    # Normalize log
-    events = normalizer.normalize(payload.log)
-
-    # Classify using rules
-    rule_result = rule_classifier.classify(events)
-
-    # Use ML if enabled and rule confidence is low
-    final_classification = rule_result
-    if ML_ENABLED and rule_result.confidence < 0.55 and ml_classifier.is_trained():
-        ml_result = ml_classifier.classify(payload.log)
-        if ml_result.confidence > rule_result.confidence:
-            final_classification = ml_result
-
-    # Summarize
-    summary = summarizer.summarize(events)
-
-    # Attribute commits
-    attribution = None
-    if payload.commits:
-        attribution = attributor.attribute(events, payload.commits)
-
-    # Create build record
-    build_record = BuildRecord(
-        build_id=build_id,
-        raw_log=payload.log,
-        metadata=payload.metadata or {},
-        commits=payload.commits or [],
-        events=events,
-        label=final_classification.label,
-        confidence=final_classification.confidence,
-        scores=final_classification.scores,
-        summary=summary.dict(),
-        attribution=attribution.dict() if attribution else None,
-        ingested_at=time.time()
-    )
-
-    # Store record
-    build_store[build_id] = build_record
-
-    return {
-        "build_id": build_id,
-        "label": final_classification.label,
-        "confidence": final_classification.confidence,
-        "summary": summary.summary,
-        "attribution": attribution.dict() if attribution else None,
-        "status": "success"
-    }
-
-@app.get("/build/{build_id}", response_model=BuildRecord)
-async def get_build(build_id: str):
-    """
-    Retrieve full build record
-    """
-    if build_id not in build_store:
-        raise HTTPException(status_code=404, detail="Build not found")
-
-    return build_store[build_id]
-
-@app.get("/build/{build_id}/report.md", response_class=PlainTextResponse)
-async def get_markdown_report(build_id: str):
-    """
-    Generate markdown report for build
-    """
-    if build_id not in build_store:
-        raise HTTPException(status_code=404, detail="Build not found")
-
-    build_record = build_store[build_id]
-    report = reporter.generate_markdown_report(build_record)
-
-    return Response(content=report, media_type="text/markdown")
-
-@app.get("/build/{build_id}/report.pdf")
-async def get_pdf_report(build_id: str):
-    """
-    Generate PDF report for build (requires pandoc)
-    """
-    # Check if pandoc is available
-    try:
-        subprocess.run(["pandoc", "--version"], capture_output=True, check=True)
-    except (subprocess.CalledProcessError, FileNotFoundError):
-        raise HTTPException(status_code=501, detail="PDF generation not available - pandoc not found")
-
-    if build_id not in build_store:
-        raise HTTPException(status_code=404, detail="Build not found")
-
-    build_record = build_store[build_id]
-    pdf_content = reporter.generate_pdf_report(build_record)
-
-    return Response(content=pdf_content, media_type="application/pdf")
-
-@app.get("/taxonomy", response_class=PlainTextResponse)
-async def get_taxonomy():
-    """
-    Return raw YAML taxonomy content
-    """
-    try:
-        with open("taxonomy.yaml", "r") as f:
-            return f.read()
-    except FileNotFoundError:
-        raise HTTPException(status_code=404, detail="Taxonomy file not found")
-
-@app.get("/features", response_model=Dict[str, str])
-async def get_features():
-    """
-    Return feature status
-    """
-    features = {
-        "log_normalization": "active",
-        "rule_classification": "active", 
-        "summarization": "active",
-        "commit_attribution": "active",
-        "reporting": "active"
-    }
-
-    if ML_ENABLED:
-        if ml_classifier.is_trained():
-            features["ml_classification"] = "active"
-        else:
-            features["ml_classification"] = "available"
-    else:
-        features["ml_classification"] = "deferred"
-
-    return features
-
-@app.post("/train")
-async def train_ml_model(training_data: List[TrainingData]):
-    """
-    Train ML classifier (if enabled)
-    """
-    if not ML_ENABLED:
-        return {"status": "deferred", "message": "ML features not enabled"}
-
-    try:
-        ml_classifier.train(training_data)
-        return {"status": "success", "message": f"Model trained with {len(training_data)} samples"}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Training failed: {str(e)}")
 
 @app.get("/health")
-async def health_check():
-    """
-    Basic health check
-    """
+def health():
+    return {"status": "ok", "ml_enabled": ML_ENABLED}
+
+
+@app.get("/taxonomy", response_class=PlainTextResponse)
+def get_taxonomy():
+    # return raw YAML content as text
+    path = os.path.join(os.path.dirname(__file__), "taxonomy.yaml")
+    with open(path, "r", encoding="utf-8") as f:
+        return f.read()
+
+
+@app.get("/features")
+def features():
     return {
-        "status": "healthy",
-        "builds_stored": len(build_store),
-        "ml_enabled": ML_ENABLED,
-        "timestamp": time.time()
+        "rules": "active",
+        "ml": "active" if (ML_ENABLED and hybrid_model is not None) else "available",
+        "reporting_pdf": "deferred",
+        "attribution": "active",
     }
 
-if __name__ == "__main__":
-    uvicorn.run(app, host="127.0.0.1", port=8000)
+
+@app.post("/train")
+def train_model(samples: list[TrainingSample]):
+    global hybrid_model
+    if not ML_ENABLED:
+        raise HTTPException(status_code=400, detail="ML disabled. Set ENABLE_ML=1 to enable training.")
+
+    if HybridClassifier is None:
+        raise HTTPException(status_code=500, detail="ML stack not available in this environment.")
+
+    texts = [s.text for s in samples]
+    labels = [s.label for s in samples]
+    hybrid_model = HybridClassifier.train(texts, labels)
+    return {"status": "ok", "num_samples": len(samples)}
+
+
+def _run_rules(log: NormalizedLog, raw_text: str):
+    label, conf_rule, snippets = classify_by_rules(log)
+    return {"label": label, "confidence_rule": conf_rule, "rule_snippets": snippets}
+
+
+def _run_ml(raw_text: str):
+    if not (ML_ENABLED and hybrid_model is not None):
+        return {"label_ml": None, "confidence_ml": None}
+    label_ml, conf_ml = hybrid_model.predict_with_confidence(raw_text)
+    return {"label_ml": label_ml, "confidence_ml": conf_ml}
+
+
+def _run_attribution(req: IngestRequest, summary: dict):
+    if not req.commits:
+        return []
+
+    commits = [
+        Commit(
+            sha=c.sha,
+            author=c.author,
+            message=c.message,
+            changed_files=c.changed_files,
+            lines_changed=c.lines_changed,
+            is_dependency_change=c.is_dependency_change,
+            is_config_change=c.is_config_change,
+            build_index=c.build_index,
+        )
+        for c in req.commits
+    ]
+
+    ctx = AttributionInput(
+        stack_files=summary.get("stack_files", []),
+        test_names=[t for t in ([summary.get("test_name")] if summary.get("test_name") else [])],
+        failing_module=summary.get("primary_file"),
+        author_history={},
+    )
+    attributor = CommitAttributor()
+    return attributor.score_commits(commits, ctx)
+
+
+@app.post("/ingest")
+def ingest(req: IngestRequest):
+    raw_text = req.log
+    log = normalize_log(raw_text)
+
+    # rules
+    rules_result = _run_rules(log, raw_text)
+
+    # summarization
+    summ = summarize(log)
+
+    # ml (optional)
+    ml_result = _run_ml(raw_text)
+    label_final = rules_result["label"] or ml_result.get("label_ml")
+    confidence_ml = ml_result.get("confidence_ml")
+
+    # attribution
+    attribution = _run_attribution(req, summ)
+
+    # markdown report preview
+    report_md = to_markdown(
+        req.build_id,
+        {
+            "label": label_final,
+            "confidence_rule": rules_result["confidence_rule"],
+            "confidence_ml": confidence_ml,
+            "summary": summ,
+            "attribution": attribution if attribution else [{"sha": "n/a", "score": 0}],
+            "rule_snippets": rules_result["rule_snippets"],
+        },
+    )
+
+    payload = {
+        "build_id": req.build_id,
+        "metadata": req.metadata,
+        "label": label_final,
+        "confidence_rule": rules_result["confidence_rule"],
+        "confidence_ml": confidence_ml,
+        "summary": summ,
+        "attribution": attribution,
+        "rule_snippets": rules_result["rule_snippets"],
+        "report_markdown": report_md,
+    }
+
+    BUILDS[req.build_id] = payload
+    return payload
+
+
+@app.get("/build/{build_id}")
+def get_build(build_id: str):
+    if build_id not in BUILDS:
+        raise HTTPException(status_code=404, detail="build not found")
+    return BUILDS[build_id]
+
+
+@app.get("/build/{build_id}/report.md", response_class=PlainTextResponse)
+def get_build_report_md(build_id: str):
+    if build_id not in BUILDS:
+        raise HTTPException(status_code=404, detail="build not found")
+    return BUILDS[build_id]["report_markdown"]

@@ -1,75 +1,35 @@
-"""
-Pydantic data models for Automated Fault Tracing
-"""
+from __future__ import annotations
 
-from typing import List, Dict, Optional, Any
-from pydantic import BaseModel, Field
-from datetime import datetime
+from typing import List, Optional
 
-class CommitInfo(BaseModel):
-    """Information about a commit"""
+from pydantic import BaseModel
+
+
+class CommitModel(BaseModel):
     sha: str
     author: str
     message: str
     changed_files: List[str]
+    lines_changed: Optional[int] = None
+    is_dependency_change: bool = False
+    is_config_change: bool = False
+    build_index: Optional[int] = None
 
-class BuildPayload(BaseModel):
-    """Input payload for build ingestion"""
+
+class BuildMetadata(BaseModel):
+    job_name: Optional[str] = None
+    platform: Optional[str] = None
+    language: Optional[str] = None
+    build_tool: Optional[str] = None
+
+
+class IngestRequest(BaseModel):
     build_id: str
     log: str
-    metadata: Optional[Dict[str, Any]] = None
-    commits: Optional[List[CommitInfo]] = None
+    metadata: Optional[BuildMetadata] = None
+    commits: List[CommitModel] = []
 
-class NormalizedEvent(BaseModel):
-    """Normalized log event"""
-    index: int
-    timestamp: Optional[str] = None
-    level: Optional[str] = None
-    text: str
 
-class ClassificationResult(BaseModel):
-    """Result of classification"""
-    label: str
-    confidence: float
-    scores: Dict[str, int]
-
-class SummaryResult(BaseModel):
-    """Summary of log analysis"""
-    label: str
-    confidence: float
-    exceptions: List[str]
-    tests: List[str]
-    assertion: Optional[str] = None
-    summary: str
-
-class AttributionResult(BaseModel):
-    """Result of commit attribution"""
-    sha: Optional[str] = None
-    author: Optional[str] = None
-    score: int = 0
-    changed_files: List[str] = []
-    tests_detected: List[str] = []
-
-class BuildRecord(BaseModel):
-    """Complete build record stored in memory"""
-    build_id: str
-    raw_log: str
-    metadata: Dict[str, Any]
-    commits: List[CommitInfo]
-    events: List[NormalizedEvent]
-    label: str
-    confidence: float
-    scores: Dict[str, int]
-    summary: Dict[str, Any]
-    attribution: Optional[Dict[str, Any]] = None
-    ingested_at: float
-
-class FeatureStatus(BaseModel):
-    """Status of system features"""
-    feature_name: str
-    status: str  # active, available, deferred, planned
-
-class TrainingData(BaseModel):
-    """Training data for ML classifier"""
+class TrainingSample(BaseModel):
     text: str
     label: str

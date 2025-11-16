@@ -1,164 +1,83 @@
-"""
-Rule-based classification engine
-Uses taxonomy-driven regex patterns for deterministic failure classification
-"""
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any, Dict, List, Tuple
 
 import re
 import yaml
-from typing import List, Dict
-from models.pydantic_models import NormalizedEvent, ClassificationResult
 
-class RuleClassifier:
-    """Rule-based failure classifier using taxonomy patterns"""
+from normalization.normalizer import NormalizedLog
 
-    def __init__(self, taxonomy_file: str = "taxonomy.yaml"):
-        self.taxonomy_file = taxonomy_file
-        self.rules = {}
-        self._load_taxonomy()
+_TAXONOMY_CACHE: Dict[str, Any] = {}
 
-    def _load_taxonomy(self):
-        """Load taxonomy and build regex rules"""
-        try:
-            with open(self.taxonomy_file, 'r') as f:
-                taxonomy = yaml.safe_load(f)
 
-            self._build_rules_from_taxonomy(taxonomy)
-        except FileNotFoundError:
-            # Fallback to default taxonomy if file not found
-            self._build_default_taxonomy()
+def load_taxonomy(path: str | None = None) -> Dict[str, Any]:
+    global _TAXONOMY_CACHE
+    if path is None:
+        path = str(Path(__file__).resolve().parent.parent / "taxonomy.yaml")
+    if not _TAXONOMY_CACHE:
+        with open(path, "r", encoding="utf-8") as f:
+            data = yaml.safe_load(f)
+        _TAXONOMY_CACHE = data.get("failure_taxonomy", {})
+    return _TAXONOMY_CACHE
 
-    def _build_rules_from_taxonomy(self, taxonomy: Dict, prefix: str = ""):
-        """Recursively build rules from taxonomy structure"""
-        for key, value in taxonomy.items():
-            current_path = f"{prefix}:{key}" if prefix else key
 
-            if isinstance(value, dict):
-                if 'indicators' in value:
-                    # This is a leaf node with indicators
-                    indicators = value['indicators']
-                    self._create_rules_for_indicators(current_path, indicators)
-                else:
-                    # Continue recursion
-                    self._build_rules_from_taxonomy(value, current_path)
-            elif isinstance(value, list):
-                # Direct list of indicators
-                self._create_rules_for_indicators(current_path, value)
+def _iter_categories(taxonomy: Dict[str, Any]):
+    for domain, domain_cfg in taxonomy.items():
+        for cat, cat_cfg in domain_cfg.items():
+            if isinstance(cat_cfg, dict) and "patterns" not in cat_cfg:
+                for subcat, subcat_cfg in cat_cfg.items():
+                    yield f"{domain}:{cat}:{subcat}", subcat_cfg
+            else:
+                yield f"{domain}:{cat}", cat_cfg
 
-    def _create_rules_for_indicators(self, path: str, indicators: List[str]):
-        """Create regex rules for taxonomy indicators"""
-        patterns = []
-        for indicator in indicators:
-            # Escape special regex characters and create pattern
-            escaped = re.escape(indicator)
-            patterns.append(re.compile(escaped, re.IGNORECASE))
 
-        self.rules[path] = {
-            'patterns': patterns,
-            'weight': 2  # Taxonomy indicators get higher weight
-        }
+def classify_by_rules(
+    log: NormalizedLog,
+    taxonomy: Dict[str, Any] | None = None,
+) -> Tuple[str | None, float, List[str]]:
+    """
+    Lightweight hierarchical rule engine.
+    """
+    if taxonomy is None:
+        taxonomy = load_taxonomy()
+    text = "\n".join(e.raw for e in log.events)
 
-    def _build_default_taxonomy(self):
-        """Build default taxonomy if yaml file not available"""
-        default_rules = {
-            "Test:Failure:Assertion": {
-                'patterns': [
-                    re.compile(r'AssertionError', re.IGNORECASE),
-                    re.compile(r'assert.*failed', re.IGNORECASE),
-                    re.compile(r'expected.*got', re.IGNORECASE),
-                    re.compile(r'assertion.*failed', re.IGNORECASE)
-                ],
-                'weight': 2
-            },
-            "Test:Failure:Timeout": {
-                'patterns': [
-                    re.compile(r'timeout', re.IGNORECASE),
-                    re.compile(r'timed out', re.IGNORECASE),
-                    re.compile(r'TimeoutException', re.IGNORECASE)
-                ],
-                'weight': 2
-            },
-            "Infra:Network:Timeout": {
-                'patterns': [
-                    re.compile(r'connection.*timeout', re.IGNORECASE),
-                    re.compile(r'network.*timeout', re.IGNORECASE),
-                    re.compile(r'read timed out', re.IGNORECASE)
-                ],
-                'weight': 2
-            },
-            "Build:Compilation:Error": {
-                'patterns': [
-                    re.compile(r'compilation.*failed', re.IGNORECASE),
-                    re.compile(r'build.*failed', re.IGNORECASE),
-                    re.compile(r'compile.*error', re.IGNORECASE)
-                ],
-                'weight': 2
-            }
-        }
+    best_label = None
+    best_score = 0.0
+    best_snippets: List[str] = []
 
-        # Add generic fallback patterns
-        default_rules["UNCLASSIFIED"] = {
-            'patterns': [
-                re.compile(r'error', re.IGNORECASE),
-                re.compile(r'exception', re.IGNORECASE),
-                re.compile(r'failed', re.IGNORECASE)
-            ],
-            'weight': 1
-        }
+    for path, cfg in _iter_categories(taxonomy):
+        weight = cfg.get("weight", 1)
+        patterns = cfg.get("patterns", [])
+        context_patterns = cfg.get("context_patterns", [])
+        local_score = 0.0
+        local_snippets: List[str] = []
 
-        self.rules = default_rules
+        for p in patterns:
+            regex = p.get("regex")
+            if not regex:
+                continue
+            conf = float(p.get("confidence", 0.5))
+            ctx_required = bool(p.get("context_required", False))
 
-    def classify(self, events: List[NormalizedEvent]) -> ClassificationResult:
-        """
-        Classify events using rule patterns
-
-        Args:
-            events: List of normalized log events
-
-        Returns:
-            Classification result with label, confidence, and scores
-        """
-        scores = {}
-
-        # Initialize scores for all rule categories
-        for category in self.rules.keys():
-            scores[category] = 0
-
-        # Score each event against all patterns
-        for event in events:
-            text = event.text
-            if not text:
+            matches = list(re.finditer(regex, text))
+            if not matches:
                 continue
 
-            for category, rule_data in self.rules.items():
-                patterns = rule_data['patterns']
-                weight = rule_data['weight']
+            if ctx_required and context_patterns:
+                ctx_hit = any(re.search(cp, text) for cp in context_patterns)
+                if not ctx_hit:
+                    continue
 
-                for pattern in patterns:
-                    if pattern.search(text):
-                        scores[category] += weight
+            local_score += len(matches) * conf * weight
+            for m in matches[:3]:
+                local_snippets.append(text[m.start() : m.end()])
 
-        # Find best match
-        if not any(scores.values()):
-            # No matches found
-            return ClassificationResult(
-                label="UNCLASSIFIED",
-                confidence=0.0,
-                scores=scores
-            )
+        if local_score > best_score:
+            best_score = local_score
+            best_label = path
+            best_snippets = local_snippets
 
-        # Get category with highest score
-        best_category = max(scores.keys(), key=lambda k: scores[k])
-        best_score = scores[best_category]
-        total_score = sum(scores.values())
-
-        confidence = best_score / total_score if total_score > 0 else 0.0
-
-        return ClassificationResult(
-            label=best_category,
-            confidence=confidence,
-            scores=scores
-        )
-
-    def reload_taxonomy(self):
-        """Reload taxonomy from file"""
-        self._load_taxonomy()
+    confidence = min(best_score / 100.0, 1.0) if best_label else 0.0
+    return best_label, confidence, best_snippets

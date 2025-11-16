@@ -1,139 +1,63 @@
-# Automated Fault Tracing - Failure Taxonomy
-# Hierarchical failure codes with indicator strings for pattern matching
-
-Test:
-  Failure:
-    Assertion:
-      indicators:
-        - "AssertionError"
-        - "assert"
-        - "expected"
-        - "actual" 
-        - "assertion failed"
-        - "assert_equal"
-        - "assert_true"
-        - "assert_false"
-
-    Timeout:
-      indicators:
-        - "timeout"
-        - "timed out"
-        - "TimeoutException"
-        - "test timeout"
-        - "execution timeout"
-
-    Exception:
-      indicators:
-        - "Exception"
-        - "Error"
-        - "failed"
-        - "Test failed"
-        - "RuntimeError"
-        - "ValueError"
-        - "TypeError"
-
-Infra:
-  Network:
-    Timeout:
-      indicators:
-        - "connection timeout"
-        - "network timeout"
-        - "read timed out"
-        - "Connection timed out"
-        - "socket timeout"
-        - "HTTP timeout"
-        - "SSL timeout"
-
-    DNS:
-      indicators:
-        - "DNS resolution"
-        - "name resolution"
-        - "hostname"
-        - "DNS lookup"
-        - "resolve hostname"
-        - "getaddrinfo"
-
-    Connection:
-      indicators:
-        - "connection refused"
-        - "connection reset"
-        - "network unreachable"
-        - "host unreachable"
-        - "connection failed"
-
-  Build:
-    Compilation:
-      indicators:
-        - "compilation failed"
-        - "build failed"
-        - "compile error"
-        - "syntax error"
-        - "compilation error"
-        - "javac"
-        - "gcc error"
-
-    Dependencies:
-      indicators:
-        - "dependency"
-        - "package not found"
-        - "module not found"
-        - "import error"
-        - "missing dependency"
-        - "unresolved dependency"
-        - "ClassNotFoundException"
-        - "ModuleNotFoundError"
-
-  Resource:
-    Memory:
-      indicators:
-        - "out of memory"
-        - "OutOfMemoryError" 
-        - "memory limit"
-        - "heap space"
-        - "memory exceeded"
-
-    Disk:
-      indicators:
-        - "disk space"
-        - "no space left"
-        - "disk full"
-        - "storage exceeded"
-        - "quota exceeded"
-
-Security:
-  Authentication:
-    indicators:
-      - "authentication failed"
-      - "unauthorized"
-      - "invalid credentials"
-      - "login failed"
-      - "access denied"
-      - "401"
-      - "403"
-
-  Certificate:
-    indicators:
-      - "certificate"
-      - "SSL"
-      - "TLS"
-      - "handshake"
-      - "certificate verification"
-      - "certificate expired"
-
-Database:
-  Connection:
-    indicators:
-      - "database connection"
-      - "connection pool"
-      - "database timeout"
-      - "database unreachable"
-      - "DB connection failed"
-
-  Query:
-    indicators:
-      - "SQL"
-      - "query failed"
-      - "syntax error"
-      - "table doesn't exist"
-      - "constraint violation"
-      - "deadlock"
+failure_taxonomy:
+  Test:
+    Failure:
+      Assertion:
+        weight: 10
+        patterns:
+          - regex: "AssertionError"
+            confidence: 0.95
+            context_required: false
+      Exception:
+        weight: 9
+        patterns:
+          - regex: "junit.framework.AssertionFailedError"
+            confidence: 0.9
+            context_required: false
+      Timeout:
+        weight: 8
+        patterns:
+          - regex: "Test timed out"
+            confidence: 0.9
+            context_required: false
+    Skip:
+      Conditional:
+        weight: 6
+        patterns:
+          - regex: "Test skipped"
+            confidence: 0.85
+            context_required: false
+  Infra:
+    Network:
+      Timeout:
+        weight: 9
+        patterns:
+          - regex: "Connection timed out"
+            confidence: 0.92
+            context_required: false
+      DNS:
+        weight: 8
+        patterns:
+          - regex: "UnknownHostException"
+            confidence: 0.9
+            context_required: false
+    Build:
+      Compilation:
+        weight: 9
+        patterns:
+          - regex: "Compilation failed"
+            confidence: 0.9
+            context_required: false
+      Dependencies:
+        weight: 8
+        patterns:
+          - regex: "Could not resolve dependency"
+            confidence: 0.9
+            context_required: false
+  Application:
+    Runtime:
+      Exception:
+        weight: 8
+        patterns:
+          - regex: "Exception in thread \"main\""
+            confidence: 0.9
+            context_required: false
