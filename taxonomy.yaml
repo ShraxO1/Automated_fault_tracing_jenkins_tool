@@ -1,0 +1,63 @@
+failure_taxonomy:
+  Test:
+    Failure:
+      Assertion:
+        weight: 10
+        patterns:
+          - regex: "AssertionError"
+            confidence: 0.95
+            context_required: false
+      Exception:
+        weight: 9
+        patterns:
+          - regex: "junit.framework.AssertionFailedError"
+            confidence: 0.9
+            context_required: false
+      Timeout:
+        weight: 8
+        patterns:
+          - regex: "Test timed out"
+            confidence: 0.9
+            context_required: false
+    Skip:
+      Conditional:
+        weight: 6
+        patterns:
+          - regex: "Test skipped"
+            confidence: 0.85
+            context_required: false
+  Infra:
+    Network:
+      Timeout:
+        weight: 9
+        patterns:
+          - regex: "Connection timed out"
+            confidence: 0.92
+            context_required: false
+      DNS:
+        weight: 8
+        patterns:
+          - regex: "UnknownHostException"
+            confidence: 0.9
+            context_required: false
+    Build:
+      Compilation:
+        weight: 9
+        patterns:
+          - regex: "Compilation failed"
+            confidence: 0.9
+            context_required: false
+      Dependencies:
+        weight: 8
+        patterns:
+          - regex: "Could not resolve dependency"
+            confidence: 0.9
+            context_required: false
+  Application:
+    Runtime:
+      Exception:
+        weight: 8
+        patterns:
+          - regex: "Exception in thread \"main\""
+            confidence: 0.9
+            context_required: false

@@ -1,0 +1,143 @@
+[
+  {
+    "id": "sample-assertion",
+    "ok": true,
+    "result": {
+      "build_id": "sample-assertion-001",
+      "label": "Test:Failure:Assertion",
+      "confidence_rule": 0.095,
+      "confidence_ml": null,
+      "summary": {
+        "exception": null,
+        "message": null,
+        "test_name": "test_example",
+        "summary": "Build failed. (failing test: test_example)",
+        "primary_file": "File: tests/test_example.py, line 23",
+        "stack_files": [
+          "File: tests/test_example.py, line 23"
+        ]
+      },
+      "top_attribution": []
+    }
+  },
+  {
+    "id": "sample-npe",
+    "ok": true,
+    "result": {
+      "build_id": "sample-npe-001",
+      "label": null,
+      "confidence_rule": 0.0,
+      "confidence_ml": null,
+      "summary": {
+        "exception": "java.lang.NullPointerException",
+        "message": null,
+        "test_name": null,
+        "summary": "java.lang.NullPointerException",
+        "primary_file": "at com.example.Service.doWork(Service.java:45)",
+        "stack_files": [
+          "at com.example.Service.doWork(Service.java:45)"
+        ]
+      },
+      "top_attribution": []
+    }
+  },
+  {
+    "id": "sample-compile",
+    "ok": true,
+    "result": {
+      "build_id": "sample-compile-001",
+      "label": "Infra:Build:Compilation",
+      "confidence_rule": 0.081,
+      "confidence_ml": null,
+      "summary": {
+        "exception": null,
+        "message": null,
+        "test_name": null,
+        "summary": "Build failed.",
+        "primary_file": "src/main/java/com/example/App.java:10: error: cannot find symbol",
+        "stack_files": [
+          "src/main/java/com/example/App.java:10: error: cannot find symbol"
+        ]
+      },
+      "top_attribution": []
+    }
+  },
+  {
+    "id": "sample-network",
+    "ok": true,
+    "result": {
+      "build_id": "sample-network-001",
+      "label": "Infra:Network:Timeout",
+      "confidence_rule": 0.08280000000000001,
+      "confidence_ml": null,
+      "summary": {
+        "exception": null,
+        "message": null,
+        "test_name": null,
+        "summary": "Build failed.",
+        "primary_file": "File \"run_tests.py\", line 50, in <module>",
+        "stack_files": [
+          "File \"run_tests.py\", line 50, in <module>"
+        ]
+      },
+      "top_attribution": []
+    }
+  },
+  {
+    "id": "sample-deps",
+    "ok": true,
+    "result": {
+      "build_id": "sample-deps-001",
+      "label": null,
+      "confidence_rule": 0.0,
+      "confidence_ml": null,
+      "summary": {
+        "exception": null,
+        "message": null,
+        "test_name": null,
+        "summary": "Build failed.",
+        "primary_file": null,
+        "stack_files": []
+      },
+      "top_attribution": []
+    }
+  },
+  {
+    "id": "sample-timeout",
+    "ok": true,
+    "result": {
+      "build_id": "sample-timeout-001",
+      "label": "Test:Failure:Timeout",
+      "confidence_rule": 0.14400000000000002,
+      "confidence_ml": null,
+      "summary": {
+        "exception": null,
+        "message": null,
+        "test_name": null,
+        "summary": "Build failed.",
+        "primary_file": null,
+        "stack_files": []
+      },
+      "top_attribution": []
+    }
+  },
+  {
+    "id": "sample-config",
+    "ok": true,
+    "result": {
+      "build_id": "sample-config-001",
+      "label": null,
+      "confidence_rule": 0.0,
+      "confidence_ml": null,
+      "summary": {
+        "exception": null,
+        "message": null,
+        "test_name": null,
+        "summary": "Build failed.",
+        "primary_file": null,
+        "stack_files": []
+      },
+      "top_attribution": []
+    }
+  }
+]
